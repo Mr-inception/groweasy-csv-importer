@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GrowEasy AI CSV Lead Importer
 
-## Getting Started
+## Overview
+Uploads any CSV lead export, previews it client-side, then uses an LLM (Gemini 3.5 Flash) to map arbitrary columns into the GrowEasy CRM schema — batched, validated, and returned with import/skip stats.
 
-First, run the development server:
+## Stack
+Next.js 16 (App Router) + TypeScript + Tailwind, Gemini API, Papaparse. Stateless — no database. Includes dark mode support via the theme toggle in the header.
 
-```bash
+## Setup
+```
+npm install
+cp .env.example .env.local   # add your GEMINI_API_KEY
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Docker
+```
+docker build -t groweasy-csv-importer .
+docker run -p 3000:3000 -e GEMINI_API_KEY=your_key_here groweasy-csv-importer
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Or with docker-compose (set `GEMINI_API_KEY` in your shell or a `.env` file first):
+```
+docker compose up --build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Architecture
+1. CSV parsed entirely client-side (Papaparse) — no AI cost for preview.
+2. On confirm, rows are chunked into batches of 20 and sent to `/api/import` sequentially, giving real per-batch progress.
+3. Each batch is sent to Gemini with a strict schema + enum prompt, forced to return JSON via `responseMimeType`.
+4. Server re-validates every returned record (enum values, date parseability, email/mobile presence) before trusting it — the model's output is never used unvalidated.
+5. A batch that fails outright (network/parse error) gets one retry, then falls back to marking its rows as skipped rather than failing the whole import.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Known limitations
+- No auth/persistence — intentionally stateless per assignment scope.
+- Large files (10k+ rows) will be slow since batches run sequentially; could be parallelized with a concurrency cap.
